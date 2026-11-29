@@ -170,6 +170,20 @@ class CompatConnection:
                     except asyncpg.DuplicateObjectError:
                         pass
 
+    async def executemany(
+        self,
+        sql: str,
+        seq_of_params: Sequence[Sequence[Any]],
+    ) -> None:
+        adapted = adapt_sql(sql).rstrip().rstrip(";")
+        upper = sql.upper()
+        conflict_sql = ""
+        if "INSERT OR IGNORE" in upper and "ON CONFLICT" not in adapted.upper():
+            conflict_sql = " ON CONFLICT DO NOTHING"
+        adapted = adapted + conflict_sql
+        async with self._pool.acquire() as conn:
+            await conn.executemany(adapted, seq_of_params)
+
     async def commit(self) -> None:
         return None
 
