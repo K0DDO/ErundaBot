@@ -1,4 +1,4 @@
-"""Daily chat+voice logs → dossier facts; weekly prune of best facts."""
+"""Daily chat logs → dossier facts; weekly prune of best facts."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from zoneinfo import ZoneInfo
 
 import discord
 
-from bot.services.voice_listen_service import is_dossier_worthy
 from bot.utils.gender import Gender, score_gender_markers
 
 if TYPE_CHECKING:
@@ -22,6 +21,7 @@ log = logging.getLogger(__name__)
 
 WEEKLY_KEEP_FACTS = 10
 WEEKLY_PRUNE_MIN = 12
+MIN_CHAT_CHARS = 3
 
 
 class DossierService:
@@ -49,29 +49,6 @@ class DossierService:
             day,
         )
         await self._note_gender(message.guild.id, message.author.id, text)
-
-    async def record_voice_line(
-        self,
-        guild_id: int,
-        user_id: int,
-        channel_id: int | None,
-        text: str,
-        *,
-        timezone_name: str = "Europe/Moscow",
-    ) -> None:
-        cleaned = (text or "").strip()
-        if not cleaned:
-            return
-        day = datetime.now(ZoneInfo(timezone_name)).date().isoformat()
-        await self.db.add_daily_text_log(
-            guild_id,
-            user_id,
-            int(channel_id or 0),
-            "voice",
-            cleaned[:2000],
-            day,
-        )
-        await self._note_gender(guild_id, user_id, cleaned)
 
     async def _note_gender(self, guild_id: int, user_id: int, text: str) -> None:
         score_f, score_m = score_gender_markers(text)
@@ -142,25 +119,31 @@ class DossierService:
             name = member.display_name if member else f"user {user_id}"
             by_channel: dict[int, list[str]] = defaultdict(list)
             for row in rows:
-                if not is_dossier_worthy(row.text) and row.source == "voice":
+                # Chat-only dossier: ignore leftover voice rows if any remain.
+                if row.source != "chat":
                     continue
-                if row.source == "chat" and len(row.text.strip()) < 3:
+                cleaned = (row.text or "").strip()
+                if len(cleaned) < MIN_CHAT_CHARS:
                     continue
-                label = "войс" if row.source == "voice" else "чат"
-                by_channel[row.channel_id].append(f"[{label}] {row.text.strip()}")
+                by_channel[row.channel_id].append(cleaned)
             if not by_channel:
                 await self.db.delete_daily_text_logs(guild.id, user_id, day_key)
                 continue
             blocks: list[str] = []
             for channel_id, lines in by_channel.items():
                 if channel_id:
-                    blocks.append(f"### канал {channel_id}\n" + "\n".join(f"- {x}" for x in lines[:40]))
+                    blocks.append(
+                        f"### канал {channel_id}\n"
+                        + "\n".join(f"- {x}" for x in lines[:40])
+                    )
                 else:
-                    blocks.append("### без канала\n" + "\n".join(f"- {x}" for x in lines[:40]))
+                    blocks.append(
+                        "### без канала\n" + "\n".join(f"- {x}" for x in lines[:40])
+                    )
             joined = "\n\n".join(blocks)[:12000]
-            # Also learn gender from the day's text before summarizing.
             for row in rows:
-                await self._note_gender(guild.id, user_id, row.text)
+                if row.source == "chat":
+                    await self._note_gender(guild.id, user_id, row.text)
             gender = await self._gender_for(guild.id, user_id)
             facts = await self.ai.summarize_daily_dossier(
                 display_name=name,

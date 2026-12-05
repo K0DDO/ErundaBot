@@ -23,8 +23,7 @@ from bot.services.santa_service import SantaService
 from bot.services.tarot_service import TarotService
 from bot.services.tgk_service import TgkService
 from bot.services.dossier_service import DossierService
-from bot.services.voice_listen_service import VoiceListenService
-from bot.settings import OWNER_USER_ID, voice_listen_allowed
+from bot.settings import OWNER_USER_ID
 from bot.tasks.background import BackgroundTasks
 
 log = logging.getLogger(__name__)
@@ -41,7 +40,6 @@ COG_MODULES = (
     "bot.cogs.santa",
     "bot.cogs.quotes",
     "bot.cogs.roles",
-    "bot.cogs.voice",
 )
 
 
@@ -58,7 +56,6 @@ class ErundaBot(commands.Bot):
         intents.guild_messages = True
         intents.message_content = True
         intents.guild_reactions = True
-        intents.voice_states = True
         intents.emojis_and_stickers = True
 
         super().__init__(command_prefix=commands.when_mentioned, intents=intents)
@@ -81,9 +78,7 @@ class ErundaBot(commands.Bot):
         self.santa_service = SantaService(self.db)
         self.quote_service = QuoteService(self.db)
         self.role_service = RoleService(self.db)
-        self.voice_listen_service = VoiceListenService(self.db, self.ai_service)
         self.dossier_service = DossierService(self.db, self.ai_service)
-        self.voice_listen_service.dossier_service = self.dossier_service
         self.background = BackgroundTasks(self)
         self._synced = False
         self._owner_guilds_reported = False
@@ -105,8 +100,7 @@ class ErundaBot(commands.Bot):
     def _format_guild_lines(self) -> list[str]:
         lines: list[str] = []
         for guild in sorted(self.guilds, key=lambda g: g.name.casefold()):
-            voice = "voice✓" if voice_listen_allowed(guild.id) else "voice✗"
-            lines.append(f"• {guild.name} (`{guild.id}`) [{voice}]")
+            lines.append(f"• {guild.name} (`{guild.id}`)")
         return lines
 
     async def _dm_owner(self, content: str) -> None:
@@ -122,16 +116,6 @@ class ErundaBot(commands.Bot):
         log.info("Logged in as %s (id=%s)", self.user, self.user and self.user.id)
         for guild in self.guilds:
             await self.db.ensure_guild(guild.id)
-            if not voice_listen_allowed(guild.id) and self.voice_listen_service.is_listening(
-                guild.id
-            ):
-                try:
-                    await self.voice_listen_service.leave(
-                        guild.id, flush=False, clear_resume=True
-                    )
-                    log.info("Left voice on non-allowed guild %s", guild.id)
-                except Exception:
-                    log.exception("Failed leaving voice on guild %s", guild.id)
         if not self._owner_guilds_reported:
             self._owner_guilds_reported = True
             lines = self._format_guild_lines()
@@ -143,17 +127,12 @@ class ErundaBot(commands.Bot):
     async def on_guild_join(self, guild: discord.Guild) -> None:
         await self.db.ensure_guild(guild.id)
         log.info("Joined guild %s (%s)", guild.name, guild.id)
-        voice = "voice разрешён" if voice_listen_allowed(guild.id) else "voice запрещён"
         await self._dm_owner(
-            f"Ерунду добавили на сервер **{guild.name}** (`{guild.id}`). {voice}."
+            f"Ерунду добавили на сервер **{guild.name}** (`{guild.id}`)."
         )
 
     async def close(self) -> None:
         await self.background.stop()
-        try:
-            await self.voice_listen_service.stop_all()
-        except Exception:
-            log.exception("Failed to stop voice listen on shutdown")
         await self.db.close()
         await super().close()
 

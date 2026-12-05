@@ -33,7 +33,10 @@ def parse_hhmm(value: str) -> tuple[int, int] | None:
 
 
 def parse_event_datetime(date_str: str, time_str: str, tz_name: str) -> datetime:
-    """Parse DD.MM.YYYY or DD.MM + HH:MM in guild timezone."""
+    """Parse DD.MM.YYYY or DD.MM + HH:MM in guild timezone.
+
+    Two-digit years (``05.12.26``) map to 2000–2099 (``2026``), never year 26.
+    """
     date_str = date_str.strip()
     time_str = time_str.strip()
     parts = date_str.split(".")
@@ -42,9 +45,16 @@ def parse_event_datetime(date_str: str, time_str: str, tz_name: str) -> datetime
     try:
         day = int(parts[0])
         month = int(parts[1])
-        year = int(parts[2]) if len(parts) == 3 else datetime.now(ZoneInfo(tz_name)).year
+        if len(parts) == 3:
+            year = int(parts[2])
+            if year < 100:
+                year += 2000
+        else:
+            year = datetime.now(ZoneInfo(tz_name)).year
     except ValueError as exc:
         raise ValueError("Некорректная дата") from exc
+    if year < 2000 or year > 2100:
+        raise ValueError("Год должен быть между 2000 и 2100")
 
     parsed_time = parse_hhmm(time_str)
     if parsed_time is None:

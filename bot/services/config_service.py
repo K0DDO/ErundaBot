@@ -67,10 +67,7 @@ class ConfigService:
             "## Тайный Санта\n"
             f"Канал: {santa}\n"
             "• Кнопка на карточке — записаться\n"
-            "• `/santa start` — розыгрыш\n"
-            "\n"
-            "## Войс\n"
-            "• `/voice toggle` — Ерунда не слышит / снова слышит тебя"
+            "• `/santa start` — розыгрыш"
         )
 
     async def set_channel(
@@ -97,7 +94,6 @@ class ConfigService:
             "personal_roles_enabled",
             "fest_presence_check",
             "tarot_show_meaning",
-            "voice_chat_transcripts",
         }
         if field not in allowed:
             raise ValueError(f"Invalid flag field: {field}")

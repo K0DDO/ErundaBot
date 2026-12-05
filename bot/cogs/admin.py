@@ -5,32 +5,16 @@ Discord forbids '.' in slash names; 'z-' keeps them near the end of the picker.
 
 from __future__ import annotations
 
-import io
 import logging
-import re
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING
-from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from bot.database.models import Birthday
-from bot.services.ai_service import (
-    HEYGEN_VOICES,
-    OpenRouterCreditsExhausted,
-    OpenRouterRateLimited,
-)
 from bot.services.festival_service import normalize_film_title
-from bot.services.voice_listen_service import (
-    AISA_GREETING_TEXT,
-    AISA_GREETING_UNTIL,
-    AISA_GREETING_VOICE,
-    AISA_USERNAME,
-)
 from bot.utils.embeds import base_embed, error_embed, success_embed
-from bot.settings import voice_listen_allowed
 from bot.utils.permissions import (
     can_staff,
     is_owner,
@@ -348,245 +332,10 @@ class AdminCog(commands.Cog):
             ephemeral=True,
         )
 
-    @admin.command(name="voice_listen", description="Бот заходит в твой войс и слушает речь")
-    @app_commands.guild_only()
-    async def admin_voice_listen(self, interaction: discord.Interaction) -> None:
-        denied = self._require_staff(interaction)
-        if denied:
-            await interaction.response.send_message(
-                embed=error_embed(denied), ephemeral=True
-            )
-            return
-        assert interaction.guild is not None
-        assert isinstance(interaction.user, discord.Member)
-        if not voice_listen_allowed(interaction.guild.id):
-            await interaction.response.send_message(
-                embed=error_embed(
-                    "Войс → текст здесь выключен",
-                    "Только на Ерундульках и разрешённом втором сервере.",
-                ),
-                ephemeral=True,
-            )
-            return
-        config = await self.bot.config_service.get(interaction.guild.id)
-        channel = interaction.user.voice.channel if interaction.user.voice else None
-        if channel is None:
-            await interaction.response.send_message(
-                embed=error_embed("Сначала зайди в голосовой канал"),
-                ephemeral=True,
-            )
-            return
-        if self.bot.ai_service.stt_credits_exhausted:
-            await interaction.response.send_message(
-                embed=error_embed(
-                    "Токены исчерпаны",
-                    "Лимит OpenRouter закончился — /z-admin voice_listen недоступен, "
-                    "пока не пополнишь баланс и не перезапустишь бота.",
-                ),
-                ephemeral=True,
-            )
-            return
-        await interaction.response.defer(ephemeral=True)
-        announce_id = interaction.channel_id
-        try:
-            text = await self.bot.voice_listen_service.join(
-                self.bot,
-                channel,
-                announce_channel_id=announce_id,
-            )
-        except ValueError as exc:
-            await interaction.followup.send(embed=error_embed(str(exc)), ephemeral=True)
-            return
-        except Exception:
-            log.exception("voice_listen join failed")
-            await interaction.followup.send(
-                embed=error_embed("Не получилось подключиться к войсу"),
-                ephemeral=True,
-            )
-            return
-        chat_note = (
-            "Реплики в этот чат можно выключить в `/z-admin config` → флаги → «Войс → текст в чат»."
-            if announce_id is not None and config.voice_chat_transcripts
-            else (
-                "Постинг в чат выключен флагом «Войс → текст в чат»."
-                if announce_id is not None
-                else "Реплики только в «дело» (сюда писать некуда)."
-            )
-        )
-        await interaction.followup.send(
-            embed=success_embed(
-                "Слушаю войс",
-                f"{text}\n{chat_note}\nКопятся в «дело» (~04:10).",
-            ),
-            ephemeral=True,
-        )
-
-    @admin.command(name="voice_leave", description="Бот выходит из войса и перестаёт слушать")
-    @app_commands.guild_only()
-    async def admin_voice_leave(self, interaction: discord.Interaction) -> None:
-        denied = self._require_staff(interaction)
-        if denied:
-            await interaction.response.send_message(
-                embed=error_embed(denied), ephemeral=True
-            )
-            return
-        assert interaction.guild is not None
-        text = await self.bot.voice_listen_service.leave(interaction.guild.id)
-        await interaction.response.send_message(
-            embed=success_embed(text),
-            ephemeral=True,
-        )
-
-    @staticmethod
-    def _format_log_clock(created_at: str, tz: ZoneInfo) -> str:
-        raw = str(created_at or "").strip()
-        if not raw:
-            return "??:??:??"
-        try:
-            stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            if stamp.tzinfo is None:
-                stamp = stamp.replace(tzinfo=timezone.utc)
-            return stamp.astimezone(tz).strftime("%H:%M:%S")
-        except ValueError:
-            return raw[:8] if len(raw) >= 8 else raw
-
-    @admin.command(
-        name="import",
-        description="Выгрузить голос + чат войса за сегодня в .txt (в ЛС)",
-    )
-    @app_commands.guild_only()
-    async def admin_import(self, interaction: discord.Interaction) -> None:
-        denied = self._require_staff(interaction)
-        if denied:
-            await interaction.response.send_message(
-                embed=error_embed(denied), ephemeral=True
-            )
-            return
-        assert interaction.guild is not None
-        guild = interaction.guild
-        if not voice_listen_allowed(guild.id):
-            await interaction.response.send_message(
-                embed=error_embed(
-                    "Войс → текст здесь выключен",
-                    "Импорт доступен только на Ерундульках и разрешённом втором сервере.",
-                ),
-                ephemeral=True,
-            )
-            return
-        await interaction.response.defer(ephemeral=True)
-        config = await self.bot.config_service.get(guild.id)
-        tz = ZoneInfo(config.timezone or "Europe/Moscow")
-        day = datetime.now(tz).date().isoformat()
-        listen_ids: list[int] = []
-        if config.voice_listen_channel_id:
-            listen_ids.append(int(config.voice_listen_channel_id))
-        rows = await self.bot.db.list_voice_import_logs_for_guild_day(
-            guild.id,
-            day,
-            listen_channel_ids=listen_ids,
-        )
-        if not rows:
-            await interaction.followup.send(
-                embed=base_embed(
-                    title="Импорт войса",
-                    description=(
-                        f"За сегодня (`{day}`) нет голоса и чата войса.\n"
-                        "Нужен `/z-admin voice_listen`, речь или сообщения в чате этого войса."
-                    ),
-                ),
-                ephemeral=True,
-            )
-            return
-
-        member_names: dict[int, str] = {}
-        skipped_left = 0
-        for user_id in {row.user_id for row in rows}:
-            member = guild.get_member(user_id)
-            if member is None:
-                try:
-                    member = await guild.fetch_member(user_id)
-                except (discord.NotFound, discord.HTTPException):
-                    skipped_left += 1
-                    continue
-            member_names[user_id] = member.display_name
-
-        lines = [
-            f"Сервер: {guild.name} ({guild.id})",
-            f"День: {day} ({config.timezone or 'Europe/Moscow'})",
-            "Источник: voice + chat войса (только этот сервер)",
-            "",
-        ]
-        kept = 0
-        for row in rows:
-            name = member_names.get(row.user_id)
-            if name is None:
-                continue
-            clock = self._format_log_clock(row.created_at, tz)
-            tag = "voice" if row.source == "voice" else "chat"
-            text = (row.text or "").replace("\r\n", "\n").replace("\r", "\n")
-            for part in text.split("\n"):
-                part = part.strip()
-                if not part:
-                    continue
-                lines.append(f"[{clock}] [{tag}] {name}: {part}")
-                kept += 1
-
-        if kept == 0:
-            await interaction.followup.send(
-                embed=base_embed(
-                    title="Импорт войса",
-                    description=(
-                        "Реплики за день есть в БД, но авторы уже не на этом сервере — "
-                        "в файл ничего не попало."
-                    ),
-                ),
-                ephemeral=True,
-            )
-            return
-
-        payload = "\n".join(lines) + "\n"
-        raw = payload.encode("utf-8-sig")
-        # Stay under typical Discord attachment limits for safety.
-        max_bytes = 7_500_000
-        if len(raw) > max_bytes:
-            raw = raw[:max_bytes] + "\n…(обрезано)\n".encode("utf-8")
-        safe_guild = re.sub(r"[^\w\-]+", "_", guild.name, flags=re.UNICODE)[:40] or "guild"
-        filename = f"voice_{safe_guild}_{day}.txt"
-        note = f"Строк: **{kept}**."
-        if skipped_left:
-            note += f" Пропущено ушедших с сервера: **{skipped_left}**."
-        try:
-            await interaction.user.send(
-                content=(
-                    f"Голос + чат войса за `{day}` — **{guild.name}**.\n{note}"
-                ),
-                file=discord.File(io.BytesIO(raw), filename=filename),
-            )
-        except discord.Forbidden:
-            await interaction.followup.send(
-                embed=error_embed(
-                    "Не могу написать в ЛС",
-                    "Открой личные сообщения от участников серверов и повтори.",
-                ),
-                ephemeral=True,
-            )
-            return
-        except discord.HTTPException:
-            log.exception("Failed to DM voice import to user %s", interaction.user.id)
-            await interaction.followup.send(
-                embed=error_embed("Не удалось отправить файл в ЛС"),
-                ephemeral=True,
-            )
-            return
-        await interaction.followup.send(
-            embed=success_embed(f"Отправил `{filename}` тебе в ЛС. {note}"),
-            ephemeral=True,
-        )
-
-    @admin.command(name="voice_dossier", description="Показать «дело» участника из войса")
+    @admin.command(name="text_dossier", description="Показать «дело» участника из чата")
     @app_commands.describe(user="Участник")
     @app_commands.guild_only()
-    async def admin_voice_dossier(
+    async def admin_text_dossier(
         self,
         interaction: discord.Interaction,
         user: discord.Member,
@@ -603,22 +352,19 @@ class AdminCog(commands.Cog):
             user.id,
             limit=12,
         )
-        swears = await self.bot.db.sum_voice_swears(interaction.guild.id, user.id)
-        if not entries and not swears:
+        if not entries:
             await interaction.response.send_message(
                 embed=base_embed(
                     title=f"Дело — {user.display_name}",
                     description=(
-                        "Пока пусто. Включи `/z-admin voice_listen` и подожди "
-                        "суточную обработку."
+                        "Пока пусто. Сообщения из чатов сервера копятся в дело "
+                        "после суточной обработки (~04:10)."
                     ),
                 ),
                 ephemeral=True,
             )
             return
         lines = [f"• {item.fact} _(до {item.source_date})_" for item in entries]
-        if swears:
-            lines.append(f"Маты (всего зафиксировано): **{swears}**")
         await interaction.response.send_message(
             embed=base_embed(
                 title=f"Дело — {user.display_name}",
@@ -693,125 +439,6 @@ class AdminCog(commands.Cog):
                 description=f"Добавил: {who}\n«{preview}»",
             ),
             ephemeral=True,
-        )
-
-    @test_admin.command(
-        name="voice",
-        description="Сгенерировать TTS (HeyGen) и проиграть в войсе",
-    )
-    @app_commands.describe(
-        voice="Голос HeyGen",
-        text="Текст для озвучки",
-    )
-    @app_commands.choices(
-        voice=[app_commands.Choice(name=name, value=name) for name in HEYGEN_VOICES]
-    )
-    @app_commands.guild_only()
-    async def test_voice(
-        self,
-        interaction: discord.Interaction,
-        voice: str,
-        text: str,
-    ) -> None:
-        denied = self._require_owner(interaction)
-        if denied:
-            await interaction.response.send_message(
-                embed=error_embed(denied), ephemeral=True
-            )
-            return
-        assert interaction.guild is not None
-        if not voice_listen_allowed(interaction.guild.id):
-            await interaction.response.send_message(
-                embed=error_embed(
-                    "Войс → текст здесь выключен",
-                    "Только на Ерундульках и разрешённом втором сервере.",
-                ),
-                ephemeral=True,
-            )
-            return
-        cleaned = (text or "").strip()
-        if not cleaned:
-            await interaction.response.send_message(
-                embed=error_embed("Нужен текст"),
-                ephemeral=True,
-            )
-            return
-        if not self.bot.voice_listen_service.is_listening(interaction.guild.id):
-            await interaction.response.send_message(
-                embed=error_embed(
-                    "Бот не в войсе",
-                    "Сначала `/z-admin voice_listen` в нужном канале.",
-                ),
-                ephemeral=True,
-            )
-            return
-        if not self.bot.ai_service.tts_enabled:
-            await interaction.response.send_message(
-                embed=error_embed("Нужен OPENROUTER_API_KEY для TTS"),
-                ephemeral=True,
-            )
-            return
-        await interaction.response.defer(ephemeral=True)
-        voice_id = voice.casefold().strip()
-        try:
-            await self.bot.voice_listen_service.play_tts_text(
-                interaction.guild.id,
-                cleaned,
-                voice=voice_id,
-            )
-        except OpenRouterCreditsExhausted:
-            await interaction.followup.send(
-                embed=error_embed("Токены OpenRouter исчерпаны (402)"),
-                ephemeral=True,
-            )
-            return
-        except OpenRouterRateLimited:
-            await interaction.followup.send(
-                embed=error_embed("OpenRouter TTS rate limit (429), попробуй чуть позже"),
-                ephemeral=True,
-            )
-            return
-        except ValueError as exc:
-            await interaction.followup.send(
-                embed=error_embed(str(exc)),
-                ephemeral=True,
-            )
-            return
-        except Exception:
-            log.exception("test_admin voice TTS failed")
-            await interaction.followup.send(
-                embed=error_embed("Не удалось сгенерировать или проиграть голос"),
-                ephemeral=True,
-            )
-            return
-        tip = ""
-        if self.bot.voice_listen_service.aisa_greeting_active():
-            tip = (
-                f"\nДо {AISA_GREETING_UNTIL.isoformat()} при входе @{AISA_USERNAME} "
-                f"в канал бота играет «{AISA_GREETING_TEXT}» ({AISA_GREETING_VOICE})."
-            )
-        await interaction.followup.send(
-            embed=success_embed(
-                "Проиграно",
-                f"Голос **{voice_id}**: {cleaned[:200]}"
-                + ("…" if len(cleaned) > 200 else "")
-                + tip,
-            ),
-            ephemeral=True,
-        )
-
-    @commands.Cog.listener()
-    async def on_voice_state_update(
-        self,
-        member: discord.Member,
-        before: discord.VoiceState,
-        after: discord.VoiceState,
-    ) -> None:
-        await self.bot.voice_listen_service.handle_bot_voice_disconnect(
-            member, before, after
-        )
-        await self.bot.voice_listen_service.handle_aisa_voice_greeting(
-            member, before, after
         )
 
     @staticmethod
