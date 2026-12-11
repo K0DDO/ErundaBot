@@ -105,6 +105,11 @@ LATIN_WORD_RE = re.compile(r"\b[A-Za-z]{2,}\b")
 SIGN_OFF_RE = re.compile(
     r"(?im)^\s*(sincerely|с уважением|с любовью|your friends|друзья сервера).*$"
 )
+# Reject mid-sentence cuts from reasoning eating max_tokens (e.g. «…, с днём»).
+COMPLETE_CONGRATS_RE = re.compile(
+    r"(?:[.!?…]+|[🎂🎉🎈🥳✨🎁❤️💕🙏👍🔥]+)\s*$",
+    re.UNICODE,
+)
 FILM_TITLE_PROMPT = (
     "Ты помогаешь найти реальный фильм по кривому пользовательскому названию.\n"
     "Верни ТОЛЬКО JSON одной строкой: "
@@ -251,7 +256,7 @@ class AIService:
                 text = await self._chat(
                     messages,
                     temperature=0.8,
-                    max_tokens=280,
+                    max_tokens=600,
                     timeout=GROQ_TIMEOUT_SECONDS,
                 )
                 cleaned = self._sanitize_congrats(
@@ -722,7 +727,7 @@ class AIService:
             "messages": messages,
             "max_tokens": max_tokens,
             # Gemini Flash 3.x burns completion budget on reasoning unless capped.
-            "reasoning": {"effort": "low"},
+            "reasoning": {"effort": "minimal"},
         }
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
@@ -748,12 +753,17 @@ class AIService:
                     "Токены OpenRouter исчерпаны (402)"
                 ) from exc
             raise
-        message = (data.get("choices") or [{}])[0].get("message") or {}
+        choice = (data.get("choices") or [{}])[0]
+        message = choice.get("message") or {}
         text = self._message_text(message)
+        finish = choice.get("finish_reason")
         if not text:
-            finish = (data.get("choices") or [{}])[0].get("finish_reason")
             raise RuntimeError(
                 f"OpenRouter returned empty content (finish_reason={finish})"
+            )
+        if finish == "length":
+            raise RuntimeError(
+                "OpenRouter truncated output (finish_reason=length)"
             )
         return text
 
@@ -834,6 +844,9 @@ class AIService:
                 check = check.replace(token, "")
         if LATIN_WORD_RE.search(check):
             log.warning("Dropped birthday congrats because it contained Latin words")
+            return None
+        if not COMPLETE_CONGRATS_RE.search(cleaned):
+            log.warning("Dropped birthday congrats because text looks truncated: %r", cleaned[:80])
             return None
         return cleaned
 

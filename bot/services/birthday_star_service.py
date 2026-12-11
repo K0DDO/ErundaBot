@@ -159,12 +159,22 @@ class BirthdayStarService:
                 f"Уже выдано {MAX_STAR_HOLDERS} ролей именинника. "
                 "Сегодня уже максимум именинников с RGB-ролью"
             )
-        hidden_roles = await self._personal_roles_to_hide(guild, member, star_role)
+        candidates = await self._personal_roles_to_hide(guild, member, star_role)
+        hidden_roles = [role for role in candidates if bot_can_manage_role(bot_member, role)]
+        skipped = [role for role in candidates if role not in hidden_roles]
+        if skipped:
+            log.warning(
+                "Birthday star: cannot hide personal roles above bot top role: %s",
+                ", ".join(f"{role.name}@{role.position}" for role in skipped),
+            )
         if hidden_roles:
             try:
                 await member.remove_roles(*hidden_roles, reason="Ерунда: RGB именинника поверх цвета")
             except discord.HTTPException as extra:
-                raise ValueError("Не удалось временно снять персональную роль") from extra
+                raise ValueError(
+                    "Не удалось временно снять персональную роль "
+                    f"(роль бота должна быть выше «{hidden_roles[0].name}»)"
+                ) from extra
         try:
             await member.add_roles(star_role, reason="Ерунда: день рождения")
         except discord.HTTPException as exc:
@@ -181,7 +191,14 @@ class BirthdayStarService:
             json.dumps([role.id for role in hidden_roles]),
             today.isoformat(),
         )
-        return f"{member.mention} получил роль **{star_role.name}**"
+        note = f"{member.mention} получил роль **{star_role.name}**"
+        if skipped:
+            names = ", ".join(f"«{role.name}»" for role in skipped)
+            note += (
+                f" (цвет персональной {names} может перекрывать RGB — "
+                "поднимите роль бота выше в списке ролей сервера)"
+            )
+        return note
 
     async def revoke(
         self,
