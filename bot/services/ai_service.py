@@ -30,12 +30,15 @@ OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_TRANSCRIBE_URL = "https://openrouter.ai/api/v1/audio/transcriptions"
 OPENROUTER_SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
-# gemini-2.5-flash removed from OpenRouter providers (404); pin current Flash.
-DEFAULT_OPENROUTER_CHAT = "google/gemini-3.8-flash"
+# Cheap non-reasoning chat; Gemini Flash 3.x burns max_tokens on thinking.
+DEFAULT_OPENROUTER_CHAT = "openai/gpt-4o-mini"
 DEPRECATED_OPENROUTER_CHAT_MODELS = {
     "google/gemini-2.5-flash",
     "google/gemini-2.0-flash",
     "google/gemini-flash-1.5",
+    "google/gemini-3.8-flash",
+    "google/gemini-3-flash-preview",
+    "~google/gemini-flash-latest",
 }
 # MAI-Transcribe 2 (~$0.10/hr) — лучше RU/шум; fallback Whisper Large ~$0.029/hr.
 DEFAULT_OPENROUTER_STT = "microsoft/mai-transcribe-2"
