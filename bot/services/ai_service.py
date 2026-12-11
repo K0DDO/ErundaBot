@@ -30,7 +30,13 @@ OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_TRANSCRIBE_URL = "https://openrouter.ai/api/v1/audio/transcriptions"
 OPENROUTER_SPEECH_URL = "https://openrouter.ai/api/v1/audio/speech"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
-DEFAULT_OPENROUTER_CHAT = "google/gemini-2.5-flash"
+# gemini-2.5-flash removed from OpenRouter providers (404); pin current Flash.
+DEFAULT_OPENROUTER_CHAT = "google/gemini-3.8-flash"
+DEPRECATED_OPENROUTER_CHAT_MODELS = {
+    "google/gemini-2.5-flash",
+    "google/gemini-2.0-flash",
+    "google/gemini-flash-1.5",
+}
 # MAI-Transcribe 2 (~$0.10/hr) — лучше RU/шум; fallback Whisper Large ~$0.029/hr.
 DEFAULT_OPENROUTER_STT = "microsoft/mai-transcribe-2"
 DEFAULT_OPENROUTER_STT_FALLBACK = "openai/whisper-large-v3"
@@ -147,9 +153,14 @@ class AIService:
         self.groq_model = (
             DEFAULT_GROQ_MODEL if raw_groq in DEPRECATED_GROQ_MODELS else raw_groq
         )
-        self.chat_model = (
+        raw_chat = (
             os.getenv("OPENROUTER_CHAT_MODEL", DEFAULT_OPENROUTER_CHAT).strip()
             or DEFAULT_OPENROUTER_CHAT
+        )
+        self.chat_model = (
+            DEFAULT_OPENROUTER_CHAT
+            if raw_chat in DEPRECATED_OPENROUTER_CHAT_MODELS
+            else raw_chat
         )
         # Backward-compat alias used by older callers / logs.
         self.model = self.chat_model
@@ -710,6 +721,8 @@ class AIService:
             "temperature": temperature,
             "messages": messages,
             "max_tokens": max_tokens,
+            # Gemini Flash 3.x burns completion budget on reasoning unless capped.
+            "reasoning": {"effort": "low"},
         }
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
@@ -736,7 +749,13 @@ class AIService:
                 ) from exc
             raise
         message = (data.get("choices") or [{}])[0].get("message") or {}
-        return self._message_text(message)
+        text = self._message_text(message)
+        if not text:
+            finish = (data.get("choices") or [{}])[0].get("finish_reason")
+            raise RuntimeError(
+                f"OpenRouter returned empty content (finish_reason={finish})"
+            )
+        return text
 
     def _request_groq_chat(
         self,
