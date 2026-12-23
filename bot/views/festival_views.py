@@ -16,6 +16,7 @@ from bot.services.festival_service import (
 )
 from bot.utils.birthday_emojis import ensure_guild_emojis
 from bot.utils.embeds import BRAND_COLOR, ERROR_COLOR, SUCCESS_COLOR, error_embed, success_embed
+from bot.utils.permissions import public_feature_denied_reason
 
 if TYPE_CHECKING:
     from bot.bot import ErundaBot
@@ -230,10 +231,16 @@ class FestivalNewModal(discord.ui.Modal, title="Новый кинофестив�
         self.tz_name = tz_name
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        if interaction.guild is None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            return
+        config = await self.bot.config_service.get(self.guild_id)
+        if not self.bot.festival_service.can_manage_fest(interaction.user, config):
+            await interaction.response.send_message(
+                embed=error_embed(public_feature_denied_reason()),
+                ephemeral=True,
+            )
             return
         await interaction.response.defer(ephemeral=True)
-        config = await self.bot.config_service.get(self.guild_id)
         channel = None
         if config.fest_channel_id:
             found = interaction.guild.get_channel(config.fest_channel_id)
@@ -288,6 +295,15 @@ class FestivalEditModal(discord.ui.Modal, title="Изменить кинофес
         self.time.default = time_value
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            return
+        config = await self.bot.config_service.get(self.guild_id)
+        if not self.bot.festival_service.can_manage_fest(interaction.user, config):
+            await interaction.response.send_message(
+                embed=error_embed(public_feature_denied_reason()),
+                ephemeral=True,
+            )
+            return
         try:
             festival = await self.bot.festival_service.update_starts(
                 self.guild_id,
@@ -316,6 +332,15 @@ class FestivalDeleteConfirmButton(ui.Button):
         if interaction.user.id != self.requester_id:
             await interaction.response.send_message(
                 embed=error_embed("Это подтверждение не для тебя"),
+                ephemeral=True,
+            )
+            return
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            return
+        config = await self.bot.config_service.get(interaction.guild.id)
+        if not self.bot.festival_service.can_manage_fest(interaction.user, config):
+            await interaction.response.send_message(
+                embed=error_embed(public_feature_denied_reason()),
                 ephemeral=True,
             )
             return

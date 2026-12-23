@@ -18,7 +18,11 @@ from bot.utils.embeds import (
     success_embed,
 )
 from bot.utils.formatting import role_mention
-from bot.utils.permissions import bot_cannot_send_reason
+from bot.utils.permissions import (
+    bot_cannot_send_reason,
+    can_manage_public_feature,
+    public_feature_denied_reason,
+)
 
 if TYPE_CHECKING:
     from bot.bot import ErundaBot
@@ -610,7 +614,14 @@ class EventCreateModal(discord.ui.Modal, title="Создать ивент"):
         self.ping_role_id = ping_role_id
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        if interaction.guild is None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
+            return
+        config = await self.bot.config_service.get(self.guild_id)
+        if not can_manage_public_feature(interaction.user, public=config.events_public):
+            await interaction.response.send_message(
+                embed=error_embed(public_feature_denied_reason()),
+                ephemeral=True,
+            )
             return
         await interaction.response.defer(ephemeral=True)
 
@@ -689,11 +700,19 @@ class EventCreateModal(discord.ui.Modal, title="Создать ивент"):
 
 
 class EventCancelConfirmView(discord.ui.View):
-    def __init__(self, bot: ErundaBot, event_id: int, requester_id: int) -> None:
+    def __init__(
+        self,
+        bot: ErundaBot,
+        event_id: int,
+        requester_id: int,
+        *,
+        staff: bool = False,
+    ) -> None:
         super().__init__(timeout=120)
         self.bot = bot
         self.event_id = event_id
         self.requester_id = requester_id
+        self.staff = staff
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id != self.requester_id:
@@ -715,7 +734,11 @@ class EventCancelConfirmView(discord.ui.View):
             )
             return
         try:
-            event = await self.bot.event_service.cancel(event.id, interaction.user.id)
+            event = await self.bot.event_service.cancel(
+                event.id,
+                interaction.user.id,
+                staff=self.staff,
+            )
         except ValueError as exc:
             await interaction.response.edit_message(
                 content=None,

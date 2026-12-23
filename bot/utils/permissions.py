@@ -23,8 +23,17 @@ def can_staff(member: discord.Member) -> bool:
     return is_owner(member) or is_guild_admin(member)
 
 
+def can_manage_public_feature(member: discord.Member, *, public: bool) -> bool:
+    """Staff always; everyone else only when the guild flag is on."""
+    return can_staff(member) or public
+
+
 def staff_denied_reason() -> str:
     return "Недостаточно прав"
+
+
+def public_feature_denied_reason() -> str:
+    return "Сейчас это могут делать только админы"
 
 
 def can_edit_config(member: discord.Member, config_role_id: int | None = None) -> bool:

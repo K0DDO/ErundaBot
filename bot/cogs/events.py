@@ -10,6 +10,11 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.utils.embeds import error_embed, success_embed
+from bot.utils.permissions import (
+    can_manage_public_feature,
+    can_staff,
+    public_feature_denied_reason,
+)
 from bot.views.event_views import (
     EventCancelConfirmView,
     EventCreateModal,
@@ -55,7 +60,7 @@ class EventsCog(commands.Cog):
         interaction: discord.Interaction,
         role: discord.Role,
     ) -> None:
-        if interaction.guild is None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             return
         if role.is_default() or role.is_integration() or role.managed:
             await interaction.response.send_message(
@@ -64,6 +69,12 @@ class EventsCog(commands.Cog):
             )
             return
         config = await self.bot.config_service.get(interaction.guild.id)
+        if not can_manage_public_feature(interaction.user, public=config.events_public):
+            await interaction.response.send_message(
+                embed=error_embed(public_feature_denied_reason()),
+                ephemeral=True,
+            )
+            return
         await interaction.response.send_modal(
             EventCreateModal(
                 self.bot,
@@ -103,7 +114,7 @@ class EventsCog(commands.Cog):
     @app_commands.describe(number="Номер ивента")
     @app_commands.guild_only()
     async def event_cancel(self, interaction: discord.Interaction, number: int) -> None:
-        if interaction.guild is None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             return
         match = await self.bot.event_service.get_by_number(interaction.guild.id, number)
         if match is None:
@@ -112,17 +123,38 @@ class EventsCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        config = await self.bot.config_service.get(interaction.guild.id)
+        staff = can_staff(interaction.user)
+        staff_override = staff and not config.events_public
+        if (
+            not staff
+            and not config.events_public
+            and match.organizer_id != interaction.user.id
+        ):
+            await interaction.response.send_message(
+                embed=error_embed(public_feature_denied_reason()),
+                ephemeral=True,
+            )
+            return
         try:
-            event = await self.bot.event_service.cancel(match.id, interaction.user.id)
+            event = await self.bot.event_service.cancel(
+                match.id,
+                interaction.user.id,
+                staff=staff_override,
+            )
         except ValueError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
             return
-        config = await self.bot.config_service.get(interaction.guild.id)
         embed = await render_event_embed(self.bot, event, config.timezone)
         await interaction.response.send_message(
             content="**Удалить этот ивент?**",
             embed=embed,
-            view=EventCancelConfirmView(self.bot, event.id, interaction.user.id),
+            view=EventCancelConfirmView(
+                self.bot,
+                event.id,
+                interaction.user.id,
+                staff=staff_override,
+            ),
             ephemeral=True,
         )
 
@@ -141,7 +173,7 @@ class EventsCog(commands.Cog):
     @app_commands.describe(number="Номер ивента")
     @app_commands.guild_only()
     async def event_ended(self, interaction: discord.Interaction, number: int) -> None:
-        if interaction.guild is None:
+        if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             return
         match = await self.bot.event_service.get_by_number(interaction.guild.id, number)
         if match is None:
@@ -150,8 +182,25 @@ class EventsCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        config = await self.bot.config_service.get(interaction.guild.id)
+        staff = can_staff(interaction.user)
+        staff_override = staff and not config.events_public
+        if (
+            not staff
+            and not config.events_public
+            and match.organizer_id != interaction.user.id
+        ):
+            await interaction.response.send_message(
+                embed=error_embed(public_feature_denied_reason()),
+                ephemeral=True,
+            )
+            return
         try:
-            event = await self.bot.event_service.end(match.id, interaction.user.id)
+            event = await self.bot.event_service.end(
+                match.id,
+                interaction.user.id,
+                staff=staff_override,
+            )
         except ValueError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
             return

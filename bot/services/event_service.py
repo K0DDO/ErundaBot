@@ -81,7 +81,7 @@ class EventService:
                 due.append(event)
         return due
 
-    async def end(self, event_id: int, user_id: int) -> Event:
+    async def end(self, event_id: int, user_id: int, *, staff: bool = False) -> Event:
         event = await self.db.get_event(event_id)
         if event is None:
             raise ValueError("Ивент не найден")
@@ -89,17 +89,17 @@ class EventService:
             raise ValueError("Ивент уже завершён или отменён")
         if not self.has_started(event):
             raise ValueError("Ивент ещё не начался")
-        if event.organizer_id != user_id:
+        if event.organizer_id != user_id and not staff:
             raise ValueError("Завершить может только создатель")
         return event
 
-    async def cancel(self, event_id: int, user_id: int) -> Event:
+    async def cancel(self, event_id: int, user_id: int, *, staff: bool = False) -> Event:
         event = await self.db.get_event(event_id)
         if event is None:
             raise ValueError("Ивент не найден")
         if event.status != "scheduled":
             raise ValueError("Ивент уже завершён или отменён")
-        if event.organizer_id != user_id:
+        if event.organizer_id != user_id and not staff:
             raise ValueError("Отменить может только создатель")
         return event
 

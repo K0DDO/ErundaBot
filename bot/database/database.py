@@ -71,6 +71,8 @@ CREATE TABLE IF NOT EXISTS guilds (
     fest_presence_check INTEGER NOT NULL DEFAULT 1,
     tarot_reset_minutes INTEGER NOT NULL DEFAULT 10,
     tarot_show_meaning INTEGER NOT NULL DEFAULT 1,
+    events_public INTEGER NOT NULL DEFAULT 1,
+    fest_public INTEGER NOT NULL DEFAULT 1,
     voice_chat_transcripts INTEGER NOT NULL DEFAULT 1,
     voice_listen_channel_id BIGINT,
     voice_announce_channel_id BIGINT,
@@ -513,6 +515,18 @@ class Database:
                 (33,),
             )
             version = 33
+        if version < 34:
+            await self._db.execute(
+                "ALTER TABLE guilds ADD COLUMN IF NOT EXISTS events_public INTEGER NOT NULL DEFAULT 1"
+            )
+            await self._db.execute(
+                "ALTER TABLE guilds ADD COLUMN IF NOT EXISTS fest_public INTEGER NOT NULL DEFAULT 1"
+            )
+            await self._db.execute(
+                "INSERT INTO schema_migrations (version) VALUES (?)",
+                (34,),
+            )
+            version = 34
         log.debug("schema version=%s", version)
 
     async def close(self) -> None:

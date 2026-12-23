@@ -102,7 +102,7 @@ class FestivalCog(commands.Cog):
             return
         config = await self.bot.config_service.get(interaction.guild.id)
         try:
-            await self.bot.festival_service.require_staff(interaction.user, config)
+            await self.bot.festival_service.require_fest_manage(interaction.user, config)
         except ValueError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
             return
@@ -120,7 +120,7 @@ class FestivalCog(commands.Cog):
             return
         config = await self.bot.config_service.get(interaction.guild.id)
         try:
-            await self.bot.festival_service.require_staff(interaction.user, config)
+            await self.bot.festival_service.require_fest_manage(interaction.user, config)
             festival = await self.bot.festival_service.require_open(interaction.guild.id)
         except ValueError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
@@ -153,7 +153,7 @@ class FestivalCog(commands.Cog):
             return
         config = await self.bot.config_service.get(interaction.guild.id)
         try:
-            await self.bot.festival_service.require_staff(interaction.user, config)
+            await self.bot.festival_service.require_fest_manage(interaction.user, config)
             if number is None:
                 festival = await self.bot.festival_service.require_open(interaction.guild.id)
             else:
@@ -206,7 +206,7 @@ class FestivalCog(commands.Cog):
             return
         config = await self.bot.config_service.get(interaction.guild.id)
         try:
-            await self.bot.festival_service.require_staff(interaction.user, config)
+            await self.bot.festival_service.require_fest_manage(interaction.user, config)
             festival = await self.bot.festival_service.require_open(interaction.guild.id)
         except ValueError as exc:
             await interaction.response.send_message(embed=error_embed(str(exc)), ephemeral=True)
@@ -229,7 +229,7 @@ class FestivalCog(commands.Cog):
             return
         config = await self.bot.config_service.get(interaction.guild.id)
         try:
-            await self.bot.festival_service.require_staff(interaction.user, config)
+            await self.bot.festival_service.require_fest_manage(interaction.user, config)
             festival, film = await self.bot.festival_service.set_winner(
                 interaction.guild.id,
                 user.id,

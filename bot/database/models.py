@@ -42,6 +42,8 @@ class GuildConfig:
     fest_presence_check: bool = True
     tarot_reset_minutes: int = 10
     tarot_show_meaning: bool = True
+    events_public: bool = True
+    fest_public: bool = True
     voice_chat_transcripts: bool = True
     voice_listen_channel_id: int | None = None
     voice_announce_channel_id: int | None = None
@@ -110,6 +112,12 @@ class GuildConfig:
             else 10,
             tarot_show_meaning=bool(row["tarot_show_meaning"])
             if "tarot_show_meaning" in keys
+            else True,
+            events_public=bool(row["events_public"])
+            if "events_public" in keys
+            else True,
+            fest_public=bool(row["fest_public"])
+            if "fest_public" in keys
             else True,
             voice_chat_transcripts=bool(row["voice_chat_transcripts"])
             if "voice_chat_transcripts" in keys
@@ -428,6 +436,8 @@ GUILD_CONFIG_FIELDS: frozenset[str] = frozenset(
         "fest_presence_check",
         "tarot_reset_minutes",
         "tarot_show_meaning",
+        "events_public",
+        "fest_public",
         "voice_chat_transcripts",
         "voice_listen_channel_id",
         "voice_announce_channel_id",

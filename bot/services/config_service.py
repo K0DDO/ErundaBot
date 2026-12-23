@@ -40,12 +40,14 @@ class ConfigService:
             "## Кинофестиваль\n"
             f"Канал: {fest}\n"
             "• Кнопки на карточке: предложить / убрать фильм, оценка\n"
-            "• `/fest new` · `/fest edit` · `/fest delete` · `/fest winner` · `/fest export`\n"
-            "\n"
+            "• `/fest new` · `/fest edit` · `/fest delete` · `/fest winner` · `/fest export`"
+            + (" — доступно всем\n" if config.fest_public else " — только админы\n")
+            + "\n"
             "## Ивенты\n"
             f"Канал: {events}\n"
-            "• `/event create` — создать (с ролью для пинга)\n"
-            "• `/event cancel` · `/event ended`\n"
+            "• `/event create` — создать (с ролью для пинга)"
+            + ("\n" if config.events_public else " — только админы\n")
+            + "• `/event cancel` · `/event ended`\n"
             "• Кнопки на карточке: присоединиться / покинуть\n"
             "\n"
             "## Дни рождения\n"
@@ -94,6 +96,8 @@ class ConfigService:
             "personal_roles_enabled",
             "fest_presence_check",
             "tarot_show_meaning",
+            "events_public",
+            "fest_public",
         }
         if field not in allowed:
             raise ValueError(f"Invalid flag field: {field}")

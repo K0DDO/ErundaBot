@@ -853,6 +853,17 @@ class FestivalService:
         if not can_staff(member):
             raise ValueError(staff_denied_reason())
 
+    def can_manage_fest(self, member: discord.Member, config: GuildConfig) -> bool:
+        from bot.utils.permissions import can_manage_public_feature
+
+        return can_manage_public_feature(member, public=config.fest_public)
+
+    async def require_fest_manage(self, member: discord.Member, config: GuildConfig) -> None:
+        from bot.utils.permissions import public_feature_denied_reason
+
+        if not self.can_manage_fest(member, config):
+            raise ValueError(public_feature_denied_reason())
+
     async def ensure_staff_role(self, guild: discord.Guild) -> discord.Role:
         config = await self.db.ensure_guild(guild.id)
         if config.fest_staff_role_id:
